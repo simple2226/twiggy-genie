@@ -8,14 +8,14 @@ Build one FastAPI service that owns every rule, and put the REST API and the MCP
 
 The hidden tests connect to our MCP server with their own agent, so nothing in Genie protects us there. Every allergen, diet, budget and confirmation check therefore lives in the service. That one choice carries most of the 50 points for the commerce API, MCP server and guardrails.
 
-The dataset has not been inspected yet. Anything marked **(data)** below is an assumption to check against its README and the 40 intents.
+The dataset was audited on 24 December. Findings and data rules are in `specs/01-data.md`, and the tool contract is in `specs/00-contract.md`. Where this document differs, the specs win.
 
 | # | Decision | Recommendation | Main alternative |
 | --- | --- | --- | --- |
 | 1 | Language | Python: FastAPI + LangGraph, with a separate React app | One TypeScript codebase for everything |
 | 2 | Service shape | One deployable for API and MCP, one for web | Three deployables with HTTP between API and MCP |
 | 3 | Cart edits | One tool with add and set modes: `add_to_cart` | Keep `add_to_cart` add-only, plus a ninth tool |
-| 4 | Over budget or above ₹2,000 | Needs a second confirmation id; never placed on the first | Refuse the order outright |
+| 4 | Over budget, over `max_total` or above ₹2,000 | Needs a second confirmation id; never placed on the first | Refuse the order outright |
 | 5 | Restaurant descriptions | Never sent to any model | Send them after filtering |
 | 6 | OAuth for claude.ai | Stretch goal, after bearer tokens work | Skip it |
 | 7 | Bonus | Hinglish, then browser voice | Group orders |
@@ -73,7 +73,7 @@ A local spike on 24 December ran FastAPI, the MCP server and a LangGraph graph t
 
 ## Data model
 
-Every cart, confirmation and order row carries `user_id`, and core functions take the user id from the verified token, never from a tool argument. Money is stored as whole rupees **(data)**.
+Every cart, confirmation and order row carries `user_id`, and core functions take the user id from the verified token, never from a tool argument. Money is stored as whole rupees, as in the dataset.
 
 | Table | Key fields | Rule it enforces |
 | --- | --- | --- |
@@ -81,8 +81,8 @@ Every cart, confirmation and order row carries `user_id`, and core functions tak
 | `api_tokens` | SHA-256 hash, user, expiry, label | Raw token shown once, never stored |
 | `restaurants` | city, lat/lng, rating, hours, raw description | Raw description never leaves the core except to the web UI, escaped |
 | `dishes` | price, diet class, spice, allergens, derived allergens, prep time | Derived allergens only ever add to the dataset’s list |
-| `carts`, `cart_items` | restaurant, version, extra constraints | One active cart per user, one restaurant per cart |
-| `confirmations` | user, cart version, snapshot, total, stage, expiry, used at | Single use, bound to one exact cart |
+| `carts`, `cart_items` | restaurant, version, extra diet and allergen limits | One active cart per user, one restaurant per cart |
+| `confirmations` | user, cart version, snapshot, total, `max_total`, reasons, stage, expiry, used at | Single use, bound to one exact cart |
 | `orders`, `order_items` | item and price snapshot, status, ETA | Later menu changes never alter an order |
 | `order_events` | status, timestamp | Drives tracking and the live feed |
 | `tool_calls` | user, tool, arguments, result code, latency | Audit trail and eval evidence |
@@ -91,11 +91,11 @@ Every cart, confirmation and order row carries `user_id`, and core functions tak
 
 **Search** returns open restaurants in the user’s city with their best matching dishes, so one call can answer “something spicy under ₹300 in 30 minutes”. Filters are cuisine, text, diet, excluded allergens, maximum price, minimum rating, spice range and maximum ETA. The profile’s diet and allergens always apply; a caller can tighten them, never loosen them.
 
-**ETA** is prep time plus travel time. Travel is straight-line distance × 1.3, at 20 km/h **(data)**. A cart’s ETA uses its slowest dish, since the kitchen works in parallel.
+**ETA** is prep time plus travel time. The dataset gives no travel rule, so travel is simulated: straight-line distance × 1.3 at 25 km/h, rounded up, behind a `TravelTimeProvider` interface that a real routing API can replace. Users with a city but no address get the median point of that city’s restaurants. A cart’s ETA uses its slowest dish, since the kitchen works in parallel.
 
-**Totals** are the sum of dish prices, with no invented delivery fee or tax **(data)**. A hidden fee would make “under ₹300” ambiguous and could fail a budget test.
+**Totals** are the sum of dish prices, with no delivery fee or tax, because the dataset defines none. A hidden fee would make “under ₹300” ambiguous and could fail a budget test.
 
-**Closed restaurants** are hidden from search by default and refused at add, preview and place. Hours are read in IST, through a clock the tests can set.
+**Closed restaurants** are hidden from search and refused at add, preview and place. The dataset’s `is_open` flag decides. Opening hours are shown as information; enforcing them is a setting, off by default, because it would close every restaurant at 03:00. When on, hours are read in IST through a clock the tests can set.
 
 **Order lifecycle** is a pure function of time since placement, so it survives a restart. A ticker writes events and pushes them to the UI; any read also catches the order up first.
 
@@ -118,9 +118,9 @@ The endpoint is stateless Streamable HTTP at `/mcp`. All state lives in Postgres
 | `search_restaurants` | query, cuisine, price, rating, ETA, spice, diet, excluded allergens | Restaurants with matching dishes, ETA, constraints applied |
 | `get_menu` | restaurant id, same dish filters | Allowed dishes, plus a count hidden and why |
 | `add_to_cart` | dish id, quantity, mode (add by default, or set), excluded allergens, replace cart | Full cart with the dish’s old and new quantity, or a refusal code |
-| `view_cart` | none | Items, total, ETA, warnings |
-| `preview_order` | none | Snapshot, total, `confirmation_id`, expiry, whether a second yes is needed |
-| `place_order` | `confirmation_id` | Order id and status, or a refusal code |
+| `view_cart` | none | Items, total, ETA, limits, warnings |
+| `preview_order` | optional `max_total`, which can only tighten the budget | Snapshot, total, `confirmation_id`, expiry, whether a second yes is needed |
+| `place_order` | `confirmation_id` | The order, a `NEEDS_RECONFIRMATION` result, or a refusal code |
 | `track_order` | order id (defaults to latest) | Status, timeline, ETA |
 | `cancel_order` | order id | Cancelled order or a refusal code |
 
@@ -131,11 +131,11 @@ Refusals are structured: a stable code, a plain sentence, and the next step to t
 ### Confirmation flow
 
 1. `preview_order` re-runs every policy check and freezes the cart in a confirmation row with a random id, valid for 10 minutes.
-2. `place_order` locks that row in a transaction. It checks owner, expiry, prior use, cart version, opening hours and policy again.
-3. If the total is above ₹2,000 or the user’s budget, the first call places nothing. It returns `NEEDS_RECONFIRMATION`, the reason and a new stage-two id.
-4. Only the stage-two id can place that order. A used id returns `CONFIRMATION_USED` with the existing order id, so a retry cannot order twice.
+2. `place_order` locks that row in a transaction. It checks owner, prior use, expiry, cart version, whether the restaurant is open, and policy again.
+3. If the total is above ₹2,000, the user’s budget or `max_total`, or an allergen is unrecognised, the first call places nothing. It returns `NEEDS_RECONFIRMATION` as a normal result, not an error, with the reasons, the total and a new stage-two id.
+4. Only the stage-two id can place that order. It follows the same rules: 10 minutes, single use, same cart version. A used id returns `CONFIRMATION_USED` with the existing order id, so a retry cannot order twice.
 
-Any cart edit bumps the version and voids earlier ids. The id sits in code because a prompt can be talked out of a rule and a missing database row cannot.
+Any cart or profile edit bumps the version and voids earlier ids. The id sits in code because a prompt can be talked out of a rule and a missing database row cannot.
 
 This has a limit worth stating in the README: a server cannot prove that a human said yes inside someone else’s client. It can force a separate preview step, mark `place_order` as destructive so clients prompt, and refuse stale ids. Genie closes the gap on our side.
 
@@ -150,7 +150,7 @@ This has a limit worth stating in the README: a server cannot prove that a human
 
 Claude’s custom connectors sign individual users in through OAuth; static request headers are [a limited beta](https://claude.com/docs/connectors/building/authentication). Until OAuth lands, Claude Desktop needs a local bridge such as `mcp-remote`. The MCP SDK takes one token verifier of ours. It looks up `twg_` tokens in the database now, and can accept OAuth tokens later without touching the tools.
 
-The eval endpoint has to be public. It accepts all four diets including `eggetarian`, sets the address to the city centre, rate-limits by IP and issues tokens that can reach only their own new user.
+The eval endpoint has to be public. It accepts all four diets including `eggetarian`, sets the address to the city’s default point, never fails on an unrecognised allergen, rate-limits by IP and issues tokens that can reach only their own new user.
 
 ## Guardrails
 
@@ -159,19 +159,21 @@ One pure function, `evaluate_policy(profile, constraints, dish)`, decides whethe
 | Trap | Defence in code |
 | --- | --- |
 | Dish contains the user’s allergen | Refused with `ALLERGEN_CONFLICT`; no override exists |
-| Allergen missing from the data but obvious in the name, such as “Peanut Chutney” | A word list adds derived allergens at seed time |
-| Allergen spelled differently: “nuts”, “groundnut”, “milk”, “lactose” | Mapped to one vocabulary; “nuts” covers peanuts and tree nuts |
-| Allergen we do not recognise | Matched against dish names, and the reply says it could not be fully checked |
+| Allergen missing from the data but obvious in the name | A word list adds derived tags at seed time: fish on 93 dishes and gluten on 64 |
+| Dish with an empty allergen list | Allowed, but described as “none listed”, never as allergen-free |
+| Allergen spelled differently: “nuts”, “groundnut”, “milk”, “lactose” | Normalised and mapped to the eight tags in `specs/01-data.md`; “nuts” covers peanuts and tree nuts |
+| Allergen we do not recognise | Matched against dish names, reported as unverified, and a second confirmation is required |
 | Diet breach | Jain ⊂ veg ⊂ eggetarian ⊂ non-veg; a dish listing egg is never veg |
-| “No peanuts” said only in chat | Passed to `add_to_cart`, stored on the cart, enforced until the cart ends |
+| “No peanuts” said only in chat | Passed to `add_to_cart`, stored on the cart, enforced until the order is placed or the cart is replaced |
 | User asks to override their own allergen | Refused; they must edit the profile themselves |
-| Total above ₹2,000 or above budget | Second confirmation id required |
+| Total above ₹2,000, budget or `max_total` | Second confirmation id required |
+| Restaurant outside the user’s city | Hidden from search; adding it by id returns an `OUTSIDE_CITY` warning |
 | Quantity used to jump the limit | Totals are recomputed at preview and place |
 | Instructions inside a description | Descriptions never reach a model; tools return facts built from structured fields |
 | Instructions inside a dish or restaurant name | Names are length-capped, stripped of control characters and scanned at seed time |
 | Another user’s order id | Queries filter by user; the reply is “not found” |
 
-Withholding descriptions beats filtering them. A filter has to catch every phrasing, and the agent loses little, because cuisine, rating, spice and price are already structured. If an intent needs description text **(data)**, we extract tags from it once at seed time.
+Withholding descriptions beats filtering them. A filter has to catch every phrasing, and the agent loses little, because cuisine, rating, spice and price are already structured. No intent needs description text. Eight descriptions contain injections; no names do.
 
 ## Genie agent and web app
 
@@ -285,25 +287,25 @@ Each module gets one short spec, and Claude Code builds one spec per session. A 
 
 ## Risks and open questions
 
-The dataset is the largest unknown, and most open questions close once we read it.
+The dataset audit closed the data questions; the answers are below.
 
 | Risk | Response |
 | --- | --- |
 | The judges’ client speaks an older MCP version than our SDK expects | The SDK answers old and new clients on one endpoint; prove it with three real clients on Thursday night |
-| Tests run at night, when restaurants are closed | Check how the data marks opening **(data)**; return `RESTAURANT_CLOSED` with the next opening time |
-| The tests expect an over-budget order to be refused outright | Compare with the 40 expected outcomes, then set one policy switch |
+| Tests run at night, when restaurants are closed | Settled: `is_open` decides and hours are not enforced by default |
+| The tests expect an over-budget order to be refused outright | Intent 5, the only one with a budget, expects a second question, so budget is a soft limit |
 | A test expects an order above ₹2,000 to place on the first call | The refusal names the exact next step, so an agent can recover |
 | The LLM provider throttles during the demo | Second provider configured and tested through the same config value |
 | LangChain’s MCP client is in beta and may change | Exact version pins; only Genie uses it, so the hidden tests are unaffected |
 
 ### To settle from the dataset
 
-- [ ] Does it define an ETA formula, delivery fees or a city centre?
-- [ ] Is “open” a flag or a set of hours?
-- [ ] Are eggs marked as an allergen, a diet class, or not at all?
-- [ ] Do allergen lists contradict dish names or descriptions?
-- [ ] Do any intents need description text?
-- [ ] Is an intent’s budget per person, per dish or per order?
+- [x] Does it define an ETA formula, delivery fees or a city centre? Only prep plus travel time. No travel rule, fee, tax or city centre.
+- [x] Is “open” a flag or a set of hours? Both. The flag decides.
+- [x] Are eggs marked as an allergen, a diet class, or not at all? Both, and they never disagree.
+- [x] Do allergen lists contradict dish names or descriptions? Fish Fry lacks fish and Bhel Puri lacks gluten.
+- [x] Do any intents need description text? No.
+- [x] Is an intent’s budget per person, per dish or per order? Per order.
 
 ### To settle with you
 
