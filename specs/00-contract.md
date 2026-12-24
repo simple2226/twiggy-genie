@@ -24,7 +24,7 @@ A successful call returns `structuredContent` that matches the tool's output sch
 
 `NEEDS_RECONFIRMATION` from `place_order` is a **normal result** with a status, the reasons, the total and a stage-two id. It is not a tool error. A search with no match is also a normal result.
 
-**Every other refusal is a tool error**: `isError: true`, with this JSON as text. Session 02 also puts it in `structuredContent` if the SDK allows that for errors.
+**Every other refusal is a tool error**: `isError: true`, with this JSON as text only. `structuredContent` is left out: the TypeScript SDK (checked in 1.32.3) validates it against the tool's output schema even for errors, and would replace our message with a schema failure.
 
 ```json
 {
