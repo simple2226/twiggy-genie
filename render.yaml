@@ -1,0 +1,25 @@
+# Render Blueprint. See docs/DEPLOY.md for the steps and the price.
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    region: singapore
+    # 7 dollars a month on 24 December 2026. "free" also works, but sleeps after 15 idle minutes.
+    plan: 0.5c-512mb
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    # Does not touch the database, so Neon can sleep.
+    healthCheckPath: /api/health/live
+    buildFilter:
+      paths:
+        - backend/**
+        - render.yaml
+    envVars:
+      # Render asks for this value when the Blueprint is created.
+      - key: DATABASE_URL
+        sync: false
+      # Optional: comma-separated extra hostnames, such as a custom domain.
+      # Render provides RENDER_EXTERNAL_HOSTNAME by itself.
+      - key: ALLOWED_HOSTS
+        value: ""
