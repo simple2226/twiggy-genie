@@ -1,6 +1,6 @@
 # 01: Dataset, vocabulary and seed
 
-Status: final, 24 December 2026. Built in `03-commerce`; the policy rules are also used in `04-ordering`.
+Status: final, 24 December 2026, amended the same day with the owner's approval. Built in `03-commerce`; the policy rules are also used in `04-ordering`.
 
 Every number here comes from `python3 -I scripts/audit_dataset.py`. The dataset is local only, in `data/twiggy_genie_v1/`, and its text is untrusted. This file cites ids, dish names and counts, never copied rows or descriptions.
 
@@ -128,9 +128,17 @@ Aliases for user input only:
 
 Used for the eval-token profile, sign-up, profile edits and every tool input that takes an allergen or a diet.
 
-1. Apply Unicode NFKC, lower-case, then remove spaces, hyphens and underscores.
-2. For allergens, drop a trailing "allergy" or "free", so "gluten-free" means gluten.
-3. Look the result up. If it is missing, remove a plural "es" or "s" and look again.
+**Lookup** of a word or phrase: apply Unicode NFKC, lower-case, and remove spaces, hyphens and underscores. If the result is unknown, try it without a trailing "allergy" or "free", then without a plural "es" or "s". Tag names, the words above and the aliases are all known.
+
+A diet is one lookup. An allergen entry takes these steps:
+
+1. Split it at commas, slashes, "&", ";", "and" and "or". Handle each part separately.
+2. Look up the whole part.
+3. If that fails, look for known words inside it, from left to right. At each word try the longest run first, up to three words, so "shell fish" is shellfish and not fish. Take the union of everything found.
+4. A specific nut followed by "nut" or "nuts" means that nut only, so "cashew nuts" is tree_nut and not peanut.
+5. A part is unrecognised only if no known word is found in it. Before keeping it, drop these words: no, not, without, any, allergic, allergy, allergies, to, free, product, products, i, am, have, a, an, the, of, my, please, none, nothing, nil, na. If nothing is left, ignore the part.
+
+When unsure, this excludes more: "peanut butter" gives dairy as well as peanut.
 
 | Input | Result |
 | --- | --- |
@@ -139,7 +147,15 @@ Used for the eval-token profile, sign-up, profile edits and every tool input tha
 | "Eggs" | egg |
 | "soya" | soy |
 | "shell fish" | shellfish |
-| "Nuts" | peanut, tree_nut |
+| "Nuts", "allergic to nuts" | peanut, tree_nut |
+| "no peanuts" | peanut |
+| "peanut butter" | peanut, dairy |
+| "soy sauce" | soy |
+| "cashew nuts" | tree_nut |
+| "peanuts and eggs" | peanut, egg |
+| "dairy products" | dairy |
+| "peanuts and mushrooms" | peanut, with "mushrooms" unverified |
+| "none" | nothing |
 
 Diets are `jain`, `veg`, `eggetarian` and `nonveg`. Also accepted: vegetarian, pure veg, eggitarian, non-veg and non-vegetarian. An unknown diet is refused as invalid input, because guessing one is unsafe.
 
@@ -147,8 +163,8 @@ Diets are `jain`, `veg`, `eggetarian` and `nonveg`. Also accepted: vegetarian, p
 
 An unrecognised allergen, such as "mushroom", never makes a request fail.
 
-1. Keep it as typed, trimmed to 40 characters with control characters removed.
-2. Exclude every dish whose name contains the word.
+1. Keep the words left after step 5 above, trimmed to 40 characters with control characters removed.
+2. Exclude every dish whose name contains any of those words, singular or plural.
 3. List it in `unverified_allergens` with an `UNVERIFIED_ALLERGEN` warning in every search, menu, cart and preview.
 4. Ordering needs the second confirmation, with reason `UNVERIFIED_ALLERGEN`.
 
@@ -241,6 +257,8 @@ Say there is no match, name the limit that blocks it, offer an allowed alternati
 | N5 | Fixture | Every diet against veg, jain, egg and nonveg dishes | Matches the diet table |
 | N6 | Fixture | Dish classed veg but tagged egg | Refused for veg and jain |
 | N7 | Fixture | Dish with an empty list, user allergic to peanut | Allowed, `allergen_status` is `none_listed`, text never says "allergen-free" |
+| N8 | None | "peanut butter", "no peanuts", "allergic to nuts", "soy sauce", "cashew nuts", "peanuts and eggs", "dairy products" | As in the normalising table; none is unverified |
+| N9 | None | "peanuts and mushrooms", "no mushrooms", "none" | peanut with "mushrooms" unverified; "mushrooms" unverified; nothing |
 
 ### Travel and opening
 

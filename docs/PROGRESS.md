@@ -20,6 +20,7 @@
 - Travel is simulated at 25 km/h × 1.3 from median city points.
 - An empty allergen list means “none listed”, never allergen-free. Unrecognised allergens need a second confirmation.
 - All 40 intents stay as written.
+- Contract amended before Session 02 with owner approval: phrase-aware allergens, search query rules and `sort`, conflict source, top-level `total` and `order_id`.
 
 ## Open issues
 

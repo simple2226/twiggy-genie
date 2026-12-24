@@ -1,6 +1,6 @@
 # 00: Contract
 
-Status: final and frozen, 24 December 2026. Sessions `02` to `04` implement it. Changing it needs the owner's approval.
+Status: final and frozen, 24 December 2026, amended the same day with the owner's approval. Sessions `02` to `04` implement it. Changing it needs the owner's approval.
 
 Allergens, diets, aliases, spice, dessert, opening and travel rules are defined in `specs/01-data.md`.
 
@@ -49,8 +49,8 @@ A successful call returns `structuredContent` that matches the tool's output sch
 | `RESTAURANT_NOT_FOUND` | No restaurant has that id | `restaurant_id` | Use an id from `search_restaurants` |
 | `DISH_NOT_FOUND` | No dish has that id | `dish_id` | Use an id from search or menu |
 | `RESTAURANT_CLOSED` | The restaurant cannot take orders | `restaurant_id`, `open_hours` | Search for an open restaurant |
-| `DIET_CONFLICT` | A dish breaks the diet in force | `dish_ids`, `diet` | Choose another dish; the diet cannot be overridden here |
-| `ALLERGEN_CONFLICT` | A dish has an excluded allergen | `dish_ids`, `allergens` | Choose another dish; allergens cannot be overridden here |
+| `DIET_CONFLICT` | A dish breaks the diet in force | `source`, `conflicts` | See below |
+| `ALLERGEN_CONFLICT` | A dish has an excluded allergen, or its name contains an unrecognised one | `source`, `conflicts` | See below |
 | `CART_RESTAURANT_CONFLICT` | The cart holds another restaurant's dishes | `cart_restaurant_id`, `dish_restaurant_id` | Ask the user, then retry with `replace_cart: true` |
 | `CART_EMPTY` | Nothing to preview | none | Add a dish first |
 | `CONFIRMATION_NOT_FOUND` | Unknown id, or another user's id | none | Call `preview_order` |
@@ -62,6 +62,41 @@ A successful call returns `structuredContent` that matches the tool's output sch
 | `INTERNAL_ERROR` | Unexpected failure; the message reveals nothing internal | `request_id` | Retry once, then stop. After `place_order`, call `track_order` first |
 
 Any tool can return `INVALID_INPUT` and `INTERNAL_ERROR`. "Not found" replies are identical for unknown ids and other users' ids.
+
+### Where a conflict comes from
+
+`DIET_CONFLICT` and `ALLERGEN_CONFLICT` say which limit was broken and where it was set:
+
+```json
+{
+  "title": "ConflictDetails",
+  "type": "object",
+  "required": ["source", "conflicts"],
+  "properties": {
+    "source": {"enum": ["profile", "cart"], "description": "profile if any conflict below comes from the profile."},
+    "conflicts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["dish_id", "limit", "source"],
+        "properties": {
+          "dish_id": {"type": "string"},
+          "limit": {"type": "string", "description": "The diet or allergen that was broken."},
+          "source": {"enum": ["profile", "cart"]}
+        }
+      }
+    }
+  }
+}
+```
+
+A limit passed in the same call counts as `cart`. A limit set in both places counts as `profile`.
+
+| `source` | `next_step` |
+| --- | --- |
+| `profile` | "Choose another dish, or remove this one if it is in the cart." It never suggests a way around the limit |
+| `cart` | The same, plus: "If the user withdraws this limit, confirm that the cart will be emptied, then call `add_to_cart` with `replace_cart: true` and without the limit." |
 
 ### Warnings
 
@@ -224,7 +259,7 @@ Tool schemas below refer to these. Generated schemas may be laid out differently
 
 Description text:
 
-> Find open restaurants in the user's city, each with its best matching dishes. The user's saved diet and allergens always apply; `diet` and `excluded_allergens` can only make them stricter. Pass anything the user rules out in this chat as `excluded_allergens`. `max_price` is per dish. "Spicy" means `min_spice` 3. Returns up to 5 restaurants with 3 dishes each, and the total number of matches. If nothing matches, `no_match` names the blocking limit and offers allowed alternatives: tell the user and let them choose. An `allergen_status` of `none_listed` does not mean allergen-free.
+> Find open restaurants in the user's city, each with its best matching dishes. The user's saved diet and allergens always apply; `diet` and `excluded_allergens` can only make them stricter. Pass anything the user rules out in this chat as `excluded_allergens`. `max_price` is per dish. "Spicy" means `min_spice` 3. Returns up to 5 restaurants with 3 dishes each, and the total number of matches. If nothing matches, `no_match` names the blocking limit and offers allowed alternatives: tell the user and let them choose. `ignored_words` lists query words that had no effect; if one was a real requirement, use the matching argument. Use `sort` for the cheapest or fastest. An `allergen_status` of `none_listed` does not mean allergen-free.
 
 Input:
 
@@ -237,6 +272,7 @@ Input:
     "cuisine": {"type": "string", "maxLength": 40, "description": "South Indian, North Indian, Chinese, Biryani, Street Food, Healthy, Desserts or Seafood."},
     "max_price": {"type": "integer", "minimum": 1, "description": "Highest price of one dish, in rupees."},
     "min_rating": {"type": "number", "minimum": 0, "maximum": 5, "description": "Lowest restaurant rating."},
+    "sort": {"enum": ["rating", "price", "eta"], "description": "Highest rating, lowest price or shortest ETA first. Default rating, unless the query says cheap or fast."},
     "min_spice": {"type": "integer", "minimum": 0, "maximum": 5, "description": "Use 3 for spicy."},
     "max_spice": {"type": "integer", "minimum": 0, "maximum": 5, "description": "For less spicy, use one below the dish being replaced."},
     "max_eta_minutes": {"type": "integer", "minimum": 1, "description": "Longest prep plus travel time."},
@@ -251,10 +287,12 @@ Output:
 ```json
 {
   "type": "object",
-  "required": ["city", "limits", "restaurants", "total_restaurants", "total_dishes", "no_match", "warnings"],
+  "required": ["city", "limits", "sort", "ignored_words", "restaurants", "total_restaurants", "total_dishes", "no_match", "warnings"],
   "properties": {
     "city": {"type": "string"},
     "limits": {"$ref": "#/$defs/Limits"},
+    "sort": {"enum": ["rating", "price", "eta"], "description": "The order used."},
+    "ignored_words": {"type": "array", "items": {"type": "string"}, "description": "Query words dropped because nothing in the catalogue has them."},
     "restaurants": {
       "type": "array",
       "maxItems": 5,
@@ -294,10 +332,24 @@ Errors: `INVALID_INPUT` (including `min_spice` above `max_spice`), `INTERNAL_ERR
 Rules:
 
 - **Cart limits** also apply here, so a limit given once holds for later searches until the cart ends.
-- **Query:** every word must appear, singular or plural, in the dish name, restaurant name or cuisine. Some words act as filters instead: "spicy" sets `min_spice` 3 unless given, "dessert" and "sweet" apply the dessert rule, and "veg", "vegetarian" and "jain" tighten the diet. These are ignored: a, an, the, some, something, for, with, and, or, please, order, food, meal, breakfast, lunch, dinner, snack, light, nice, good, tasty.
-- **Order:** restaurant rating, highest first, then travel time, then id. Dessert searches put Desserts restaurants first. Dishes sort by rating, highest first, then price, then id.
-- **Blocking limit:** if nothing in the city fits the query and cuisine, even at closed restaurants, it is `not_in_city`. Otherwise remove one limit at a time in the order of the enum; the first removal that gives a result is the blocker. If none does, it is `combination`.
-- **Alternatives** always respect diet and allergens and come from open restaurants. For a blocked time, price, rating or spice limit they are the nearest dishes past that limit, and `message` says so. Otherwise they ignore the query and cuisine.
+- **Query** words are read in this order. Whatever is left must all appear, singular or plural, in the dish name, restaurant name or cuisine.
+  1. **Exclusions.** "without X", "no X", "allergic to X" and "X-free" exclude allergen X, read as in `specs/01-data.md`. X is the whole run of known allergen words, and continues after "and" or "or" if another known one follows. If X is not known, it is the single next word, handled as an unrecognised allergen. These words are never matched as dish words. "no spicy" and "not spicy" set `max_spice` 2 unless given. "X free" without a hyphen counts only when X is known.
+  2. **Diet.** "nonveg", "non-veg", "non veg" and the same forms of "non-vegetarian" are one word. It has no effect and never tightens the diet to veg. "veg", "vegetarian" and "jain" on their own tighten the diet.
+  3. **Other filters.** "spicy" sets `min_spice` 3 unless given. "dessert" and "sweet" apply the dessert rule. "cheap" and "cheapest" set `sort` to price; "fast", "fastest" and "quick" set it to eta. An explicit `sort` wins, then the first such word.
+  4. **Numbers** count only straight after a word from a restaurant name, as in "House 7". Every restaurant name ends in a number, so "in 30 minutes" would otherwise look for one. Other numbers are dropped into `ignored_words`.
+  5. **Unknown words** that match no dish name, restaurant name or cuisine in the whole catalogue are dropped into `ignored_words`, as long as another word matches. A word used in steps 1 to 3 counts as a match. If no word matches, the result is `not_in_city` and `ignored_words` is empty.
+- **Filler words** are skipped and not reported. A query with nothing else in it counts as no query. They are: a, an, the, some, something, for, with, and, or, please, order, food, meal, breakfast, lunch, dinner, snack, light, nice, good, tasty.
+- **Order:**
+
+  | `sort` | Restaurants | Dishes within one |
+  | --- | --- | --- |
+  | `rating` | Highest rating, then travel time, then id | Highest rating, then price, then id |
+  | `price` | Cheapest matching dish, then rating, then id | Lowest price, then rating, then id |
+  | `eta` | Fastest matching dish, then rating, then id | Shortest ETA, then rating, then id |
+
+  Dessert searches put Desserts restaurants first, then apply the sort.
+- **Blocking limit:** if nothing in the city fits the query and cuisine, even at closed restaurants, it is `not_in_city`. This includes a query whose words each match something but never the same dish. Otherwise remove one limit at a time in the order of the enum; the first removal that gives a result is the blocker. If none does, it is `combination`.
+- **Alternatives** always respect diet and allergens and come from open restaurants. For a blocked time, price, rating or spice limit they are the nearest dishes past that limit, and `message` says so. For `not_in_city` they are dishes sharing at least one query word, most shared words first, and then any allowed dish if fewer than 3 are found. Otherwise they ignore the query and cuisine.
 
 ### 3.2 `get_menu`
 
@@ -352,13 +404,13 @@ Output:
 
 Errors: `RESTAURANT_NOT_FOUND`, `INVALID_INPUT`, `INTERNAL_ERROR`.
 
-Rules: works for any restaurant, including closed ones and other cities. A closed restaurant returns `is_open: false` and the `RESTAURANT_CLOSED` warning. Cart limits apply as in search.
+Rules: `query` is read as in search, except that `sort` words and `ignored_words` do not apply: unknown words are dropped. Works for any restaurant, including closed ones and other cities. A closed restaurant returns `is_open: false` and the `RESTAURANT_CLOSED` warning. Cart limits apply as in search.
 
 ### 3.3 `add_to_cart`
 
 Description text:
 
-> Add a dish to the user's cart, or change its quantity. Mode `add` (the default) adds to the current quantity; mode `set` makes it exactly `quantity`, and 0 removes the dish. For "make it two", set 2. To swap a dish, set the old one to 0, then add the new one. Pass anything the user rules out, such as "no peanuts", as `excluded_allergens`; it stays on the cart. A cart holds one restaurant. Use `replace_cart` only after the user agrees to discard the current cart. Dishes that break the user's diet or allergens are refused and cannot be forced.
+> Add a dish to the user's cart, or change its quantity. Mode `add` (the default) adds to the current quantity; mode `set` makes it exactly `quantity`, and 0 removes the dish. For "make it two", set 2. To swap a dish, set the old one to 0, then add the new one. Pass anything the user rules out, such as "no peanuts", as `excluded_allergens`; it stays on the cart. A cart holds one restaurant. Use `replace_cart` only after the user agrees to discard the current cart. Dishes that break the user's diet or allergens are refused. If the user withdraws a limit they gave in this chat, use `replace_cart` without it; saved profile limits always apply.
 
 Input:
 
@@ -444,10 +496,11 @@ Output:
 ```json
 {
   "type": "object",
-  "required": ["confirmation_id", "expires_at", "cart", "delivery_address", "needs_second_confirmation", "reasons", "next_step"],
+  "required": ["confirmation_id", "expires_at", "total", "cart", "delivery_address", "needs_second_confirmation", "reasons", "next_step"],
   "properties": {
     "confirmation_id": {"type": "string"},
     "expires_at": {"type": "string", "format": "date-time"},
+    "total": {"type": "integer", "description": "Same as cart.total."},
     "cart": {"$ref": "#/$defs/Cart"},
     "delivery_address": {"type": "string"},
     "needs_second_confirmation": {"type": "boolean"},
@@ -483,9 +536,10 @@ Output:
 ```json
 {
   "type": "object",
-  "required": ["status", "total", "order", "reasons", "confirmation_id", "expires_at", "message"],
+  "required": ["status", "order_id", "total", "order", "reasons", "confirmation_id", "expires_at", "message"],
   "properties": {
     "status": {"enum": ["PLACED", "NEEDS_RECONFIRMATION"]},
+    "order_id": {"type": ["string", "null"], "description": "Same as order.id. Null when nothing was placed."},
     "total": {"type": "integer"},
     "order": {"anyOf": [{"$ref": "#/$defs/Order"}, {"type": "null"}], "description": "Null for NEEDS_RECONFIRMATION."},
     "reasons": {"type": "array", "items": {"$ref": "#/$defs/Reason"}, "description": "Empty for PLACED."},
@@ -674,6 +728,16 @@ Fixtures are small and invented. The session column says who implements each tes
 | S11 | 03 | Menu with diet, allergen and price filters | Hidden counts plus shown dishes equal the full menu |
 | S12 | 03 | Unknown restaurant id | `RESTAURANT_NOT_FOUND` |
 | S13 | 03 | Description holds a marker string | Marker in no tool response or log |
+| S14 | 03 | Nonveg profile, queries "nonveg", "non-veg biryani", "non veg biryani" | Diet stays nonveg; meat dishes can appear |
+| S15 | 03 | Queries "noodles without soy", "no egg fried rice", "gluten-free dessert", "chinese, allergic to soy" | soy, egg, gluten and soy excluded; none of those words matched as dish words |
+| S16 | 03 | Query "no spicy paneer" | `max_spice` 2, not `min_spice` 3 |
+| S17 | 03 | Query "biryani for the office party" | Biryani found; `ignored_words` is office, party |
+| S18 | 03 | Query "biryani in 30 minutes", with a restaurant named "… 30" | Biryani from any restaurant; 30 is in `ignored_words` |
+| S19 | 03 | Query of only unknown words | `not_in_city`, empty `ignored_words` |
+| S20 | 03 | Each `sort` value; queries "cheapest dosa", "quick dosa"; `sort: "rating"` with "cheap" | Documented order; price; eta; rating wins |
+| S21 | 03 | "paneer biryani" where the city has other paneer dishes but no biryani | `not_in_city`; paneer dishes come first |
+| S22 | 03 | Same, with no dish sharing a word | `not_in_city`; any allowed dishes |
+| S23 | 03 | Query "some nice food" | Same as no query |
 
 ### Cart
 
@@ -693,6 +757,9 @@ Fixtures are small and invented. The session column says who implements each tes
 | C12 | 04 | Closed restaurant | `RESTAURANT_CLOSED` |
 | C13 | 04 | Dish from another city | Succeeds; `OUTSIDE_CITY` in add, view and preview; order can be placed |
 | C14 | 04 | Two same-name dishes with different prices | Two lines with their own ids and prices |
+| C15 | 04 | Conflict with a profile limit, a cart limit, and one set in both | `source` profile, cart, profile |
+| C16 | 04 | `next_step` for each source | Cart explains `replace_cart`; profile offers no way around |
+| C17 | 04 | Cart limit withdrawn: `replace_cart: true` without it | Dish added; a profile limit would still refuse |
 
 ### Preview and place
 
@@ -716,6 +783,8 @@ Fixtures are small and invented. The session column says who implements each tes
 | P16 | 04 | Two previews of one cart, first id placed, second tried | `CART_CHANGED`; one order |
 | P17 | 04 | Empty cart | `CART_EMPTY` |
 | P18 | 04 | Reconfirmation message | Tells the agent to ask the user again |
+| P19 | 04 | Any preview | Top-level `total` equals `cart.total` |
+| P20 | 04 | `PLACED`; `NEEDS_RECONFIRMATION` | `order_id` equals `order.id`; `order_id` is null |
 
 ### Orders
 
