@@ -1,11 +1,19 @@
 # Progress
 
-**Next:** Session 02, skeleton: eval token, `view_cart` over live `/mcp`, deployment files.
+**Next:** the owner deploys with `docs/DEPLOY.md` and checks the live gate below. Then Session 03, commerce: seed, search, ETA, policy.
 
 ## Done
 
 - HLD agreed (`docs/HLD.md`).
-- Session 01: dataset audited (`scripts/audit_dataset.py`), `specs/00-contract.md` and `specs/01-data.md` final, HLD updated to match.
+- Session 01: dataset audited, `specs/00-contract.md` and `specs/01-data.md` final.
+- Session 02: `POST /api/eval/token`, health checks, `/mcp` with `view_cart`, migration, Docker image, `render.yaml`. Covers A1 to A7 in the contract, and N1, N2, N3, N8 and N9 in the data spec.
+  - Tested locally: 114 tests; the built image with a database outage; Inspector 1.0.9 and 2.20.0.
+
+## Live gate, not tested yet
+
+- [ ] Deployed on Render with Neon.
+- [ ] Inspector, Cursor and Claude Code each call `view_cart` on the live URL.
+- [ ] The rate limit sees real client addresses. It trusts `CF-Connecting-IP`, which Render does not document.
 
 ## Decisions
 
@@ -20,11 +28,13 @@
 - Travel is simulated at 25 km/h × 1.3 from median city points.
 - An empty allergen list means “none listed”, never allergen-free. Unrecognised allergens need a second confirmation.
 - All 40 intents stay as written.
-- Contract amended before Session 02 with owner approval: phrase-aware allergens, search query rules and `sort`, conflict source, top-level `total` and `order_id`.
+- Contract amended with owner approval, before and during Session 02. Latest: tool errors are text only, because TypeScript clients reject structured errors.
+- The SDK ignores unknown arguments, so every tool must be built with `strict_tool` in `backend/twiggy/mcp/results.py`. The core raises `Refusal`, and that module turns it into our error shape.
+- Every user gets one open cart row at creation. Session 04 adds items, version and cart limits, and must open a new cart when it closes one.
+- Render checks `/api/health/live`, which skips the database so Neon can sleep. Connecting is retried once; queries never are.
 
 ## Open issues
 
 - Intents 5, 15, 20, 29 and 34 have no matching dish, and intent 6 names a restaurant that does not exist. Report them separately.
 - Allergen tags come from names, not recipes: some dishes with bread or soy sauce have no gluten tag. State this in the README.
-- Session 02 must confirm that the MCP SDK can refuse unknown arguments and return our error shape.
 - Before publishing transcripts, check them for dataset rows and injected descriptions printed in Session 01.
