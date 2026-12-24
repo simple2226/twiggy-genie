@@ -19,7 +19,7 @@ The dataset was audited on 24 December. Findings and data rules are in `specs/01
 | 5 | Restaurant descriptions | Never sent to any model | Send them after filtering |
 | 6 | OAuth for claude.ai | Stretch goal, after bearer tokens work | Skip it |
 | 7 | Bonus | Hinglish, then browser voice | Group orders |
-| 8 | Spend | Paid always-on host and a paid LLM key | Free tiers, with cold starts and daily caps |
+| 8 | Spend | Free Render plan kept awake by an uptime monitor, and a paid LLM key | Render at $7 a month, which never sleeps |
 
 ## Architecture
 
@@ -197,6 +197,14 @@ After a preview, the confirm step calls LangGraph's `interrupt()` and the graph 
 
 `place_order` is never among the model's tools; only the place step can call it, and only a clear yes leads there. The Confirm button sends that signal directly. Typed replies match a short list that includes "haan" and "kar do". Anything else, such as "yes, but make it two", goes back to the model as an edit and produces a new preview. An order that needs a second confirmation pauses twice.
 
+### Tracing
+
+LangSmith traces Genie from session 06.
+
+- **Optional:** environment variables turn it on. Without them, Genie works the same and sends nothing.
+- **Never in the way:** a slow or failing LangSmith never blocks or fails a request.
+- **Private:** tokens, passwords and addresses are never sent. They are removed before a trace leaves our service.
+
 ### Screens
 
 - **Chat:** streamed replies, a readable line per tool call, and preview cards with Confirm and Edit.
@@ -223,17 +231,19 @@ Three suites answer three different questions, and only the last two cost LLM mo
 
 The outside-agent suite is our copy of the hidden tests: 15 tasks covering allergen, budget and injection traps. It uses none of Genie’s prompt or gates, because the judges’ agent will not have them either.
 
-Scoring reads the database after each run, so a fluent reply about an order that was never placed counts as a failure. A separate checker, written without the policy engine’s code, looks for constraint violations. The report gives task success, violations, average tool calls, p50 and p95 latency, and cost per intent. It records the model name and commit, and lists the failures.
+Database-checked scoring alone decides task success and violations. It reads the database after each run, so a fluent reply about an order that was never placed counts as a failure. A separate checker, written without the policy engine’s code, looks for constraint violations. The report gives task success, violations, average tool calls, p50 and p95 latency, and cost per intent. It records the model name and commit, and lists the failures.
+
+DeepEval adds quality scores in session 08. They sit beside the results above and never change them. DeepEval is installed only in the evals environment, never in the deployed image. Its judge model differs from the agent’s model where possible, so a model does not grade its own work.
 
 Keep the first failing report. The walkthrough asks for one eval failure and what changed.
 
 ## Deployment and running cost
 
-The service goes on a paid always-on Render instance, the React app on Vercel, and the database on Neon, all in Singapore if each offers it on our plan. The judges’ test run may be the first request in hours, so the service must not sleep.
+The service goes on Render’s free plan, the React app on Vercel, and the database on Neon, all in Singapore if each offers it on our plan. The judges’ test run may be the first request in hours, so the service must not sleep. An external uptime monitor calls `/api/health/live` every 10 minutes to keep it awake. `docs/DEPLOY.md` covers the limits and the switch to the $7 plan.
 
 Vercel forwards `/api` to the service, so the browser sees one origin and the session cookie stays first-party. If chat streaming stalls through that hop, FastAPI serves the built React files itself.
 
-| Free option | Problem for us |
+| Free option | Limit |
 | --- | --- |
 | Render free web service | [Sleeps after 15 idle minutes; about a minute to wake](https://render.com/docs/free) |
 | Gemini 3.8 Flash free tier | About [20 requests a day](https://www.scriptbyai.com/gemini-api-free-tier-limits/), as observed by a third party |

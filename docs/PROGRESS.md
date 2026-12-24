@@ -12,6 +12,7 @@
 ## Live gate, not tested yet
 
 - [ ] Deployed on Render with Neon.
+- [ ] An uptime monitor calls `/api/health/live` every 10 minutes, and the service stays awake.
 - [ ] Inspector, Cursor and Claude Code each call `view_cart` on the live URL.
 - [ ] The rate limit sees real client addresses. It trusts `CF-Connecting-IP`, which Render does not document.
 
@@ -32,6 +33,9 @@
 - The SDK ignores unknown arguments, so every tool must be built with `strict_tool` in `backend/twiggy/mcp/results.py`. The core raises `Refusal`, and that module turns it into our error shape.
 - Every user gets one open cart row at creation. Session 04 adds items, version and cart limits, and must open a new cart when it closes one.
 - Render checks `/api/health/live`, which skips the database so Neon can sleep. Connecting is retried once; queries never are.
+- Render runs on the free plan, as the workspace's only free service. `docs/DEPLOY.md` has the switch to $7 a month.
+- LangSmith traces Genie from session 06. It is optional through environment variables, never blocks or fails a request, and never receives tokens, passwords or addresses.
+- Database-checked scoring decides task success and violations. DeepEval adds quality scores in session 08, in the evals environment only, never in the deployed image. Its judge model differs from the agent's model where possible.
 
 ## Open issues
 
