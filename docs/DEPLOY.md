@@ -2,16 +2,19 @@
 
 Commands are for PowerShell. Prices and console steps were checked on 24 December 2026.
 
-## 1. Choose the Render plan
+## 1. The Render plan
 
 | Plan | Price | Drawback |
 | --- | --- | --- |
-| `0.5c-512mb` (set in `render.yaml`) | [$7 a month](https://render.com/pricing) | None for our use |
-| `free` | $0 | [Sleeps after 15 idle minutes and takes about a minute to wake](https://render.com/docs/free) |
+| `free` (set in `render.yaml`) | $0 | [Sleeps after 15 idle minutes and takes about a minute to wake](https://render.com/docs/free) |
+| `0.5c-512mb` | [$7 a month](https://render.com/pricing) | None for our use |
 
-A sleeping server is a real risk here: the judges' first request may come after hours of silence, and their client may give up before the server wakes.
+A sleeping server is a real risk: the judges' first request may come after hours of silence, and their client may give up before the server wakes. On the free plan, two rules prevent that:
 
-To use the free plan, change `plan:` in `render.yaml` to `free` before step 3. You can move to the paid plan later.
+- **An external uptime monitor calls `/api/health/live` every 10 minutes.** Set it up in step 3.
+- **Only one free service may run in the Render workspace.** All free web services share [750 hours a month](https://render.com/docs/free#monthly-usage-limits), and one that never sleeps uses up to 744. If the hours run out, Render suspends every free service until the next month.
+
+Render may still restart a free service at any time.
 
 ## 2. Create the Neon database
 
@@ -29,8 +32,22 @@ Neon's free plan is enough. The database sleeps after 5 idle minutes. The first 
 2. In the [Render dashboard](https://dashboard.render.com), choose **New > Blueprint** and connect this repo.
 3. Paste the Neon string when asked for `DATABASE_URL`.
 4. Click **Deploy Blueprint**. The tables are created before the server starts.
+5. In an uptime monitoring service, add an HTTP check:
+   - URL: `https://YOUR-SERVICE.onrender.com/api/health/live`
+   - Method: **GET**. The endpoint answers HEAD with 404, which a monitor may report as down.
+   - Interval: 10 minutes
+
+Do not point the monitor at `/api/health`. That one queries the database, so Neon would keep waking and use up its free hours.
 
 Render sets the public hostname itself. For a custom domain, add it to `ALLOWED_HOSTS` in the Render dashboard, separated by commas if there are several.
+
+### Switch to the $7 plan later
+
+1. In `render.yaml`, change `plan: free` to `plan: 0.5c-512mb`.
+2. Commit and push to `main`. Render applies the plan [when the Blueprint next syncs](https://render.com/docs/compute-plans#changing-a-services-compute-plan), without downtime.
+3. Check the plan on the service's **Compute** page. You can then remove the uptime monitor.
+
+Change the file, not only the dashboard, so that the two agree. The URL, database and tokens stay the same.
 
 ## 4. Check it and get a token
 

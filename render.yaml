@@ -4,8 +4,9 @@ services:
     name: twiggy-genie
     runtime: docker
     region: singapore
-    # 7 dollars a month on 24 December 2026. "free" also works, but sleeps after 15 idle minutes.
-    plan: 0.5c-512mb
+    # Sleeps after 15 idle minutes, so an uptime monitor calls /api/health/live every 10 minutes.
+    # To pay 7 dollars a month and never sleep, use 0.5c-512mb.
+    plan: free
     branch: main
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
