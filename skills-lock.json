@@ -1,0 +1,80 @@
+{
+  "skills": {
+    "browser-use": {
+      "commit": "68dd14f0b5203a086dac0f50acee6b3322e4bd7f",
+      "computedHash": "bae961398c9ac7dffd1b93943a65f0ec1a5d127c0ba4bb3816b273303a905152",
+      "installMode": "copy",
+      "skillPath": "skills/browser-use/SKILL.md",
+      "source": "browser-use/browser-use",
+      "sourceType": "github"
+    },
+    "excalidraw-diagram-generator": {
+      "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+      "computedHash": "92f0577c08dede6615ec5c9260aae9a41ded67803f1591425601488654f8a890",
+      "installMode": "copy",
+      "skillPath": "skills/excalidraw-diagram-generator/SKILL.md",
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "installMode": "copy",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "langgraph-fundamentals": {
+      "commit": "32d6228affabb653720d6c20187a8a7afc292478",
+      "computedHash": "cefd329526f0611a50db7a1b440fdedbd25d0384928c5b0b6b4621735a39a184",
+      "installMode": "copy",
+      "ref": "32d6228affabb653720d6c20187a8a7afc292478",
+      "skillPath": "config/skills/langgraph-fundamentals/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langgraph-human-in-the-loop": {
+      "commit": "32d6228affabb653720d6c20187a8a7afc292478",
+      "computedHash": "4239d527036304633560559335e4aef22edf9080f8cbd662855dea5e2f324365",
+      "installMode": "copy",
+      "ref": "32d6228affabb653720d6c20187a8a7afc292478",
+      "skillPath": "config/skills/langgraph-human-in-the-loop/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langgraph-persistence": {
+      "commit": "32d6228affabb653720d6c20187a8a7afc292478",
+      "computedHash": "4b53651a29a0ba20f1cd752d8daf59be2993af1cae330936da1ad4f949081a3a",
+      "installMode": "copy",
+      "ref": "32d6228affabb653720d6c20187a8a7afc292478",
+      "skillPath": "config/skills/langgraph-persistence/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "mcp-builder": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "5a699fa929d99d7e6b1ebe10f13bf960d9ad452b70bd0733efd5d1de9524e285",
+      "installMode": "copy",
+      "skillPath": "skills/mcp-builder/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "requesting-code-review": {
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "computedHash": "06427b61d50100719795e9376c9f001a2b7fc94ad6cf1053c89ea1b73c231790",
+      "installMode": "copy",
+      "skillPath": "skills/requesting-code-review/SKILL.md",
+      "source": "obra/superpowers",
+      "sourceType": "github"
+    },
+    "valyu-best-practices": {
+      "commit": "be57c51696fa74a0fce129e3dc165c93c599a0c9",
+      "computedHash": "29da93f906ba47be11213ccc1eb052e866db22e88a2874f7589a6e522e317c73",
+      "installMode": "copy",
+      "skillPath": "valyu-search/valyu-best-practices/SKILL.md",
+      "source": "valyuAI/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+.transcripts-raw/
+.claude/skills/
+.claude/settings.local.json
+.agents/
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
+.DS_Store

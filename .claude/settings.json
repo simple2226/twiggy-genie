@@ -1,0 +1,38 @@
+{
+  "cleanupPeriodDays": 90,
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.transcripts-raw/**)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/archive_transcript.py\"",
+            "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/quality_gate.py\"",
+            "timeout": 180
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/archive_transcript.py\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}
